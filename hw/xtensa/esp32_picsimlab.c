@@ -462,6 +462,23 @@ static void esp32_soc_add_unimp_device(MemoryRegion *dest, const char* name, hwa
     g_free(name_apb);
 }
 
+static uint64_t esp32_rtcfast_app_read(void *opaque, hwaddr addr, unsigned size)
+{
+    qemu_log_mask(LOG_GUEST_ERROR, "%s: APP CPU read at 0x%" HWADDR_PRIx "\n", __func__, addr);
+    return 0;
+}
+
+static void esp32_rtcfast_app_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
+{
+    qemu_log_mask(LOG_GUEST_ERROR, "%s: APP CPU write at 0x%" HWADDR_PRIx "\n", __func__, addr);
+}
+
+static const MemoryRegionOps esp32_rtcfast_app_ops = {
+    .read = esp32_rtcfast_app_read,
+    .write = esp32_rtcfast_app_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+};
+
 static void esp32_soc_realize(DeviceState *dev, Error **errp)
 {
     Esp32SocState *s = ESP32_SOC(dev);
@@ -523,6 +540,13 @@ static void esp32_soc_realize(DeviceState *dev, Error **errp)
 
     memory_region_init_alias(rtcfast_d, NULL, "esp32.rtcfast_d", rtcfast_i, 0, memmap[ESP32_MEMREGION_RTCFAST_D].size);
     memory_region_add_subregion(&s->cpu_specific_mem[0], memmap[ESP32_MEMREGION_RTCFAST_D].base, rtcfast_d);
+
+    if (ms->smp.cpus > 1) {
+        MemoryRegion *rtcfast_app_d = g_new(MemoryRegion, 1);
+        memory_region_init_io(rtcfast_app_d, OBJECT(dev), &esp32_rtcfast_app_ops, NULL, "esp32.rtcfast_d.appcpu",
+                              memmap[ESP32_MEMREGION_RTCFAST_D].size);
+        memory_region_add_subregion(&s->cpu_specific_mem[1], memmap[ESP32_MEMREGION_RTCFAST_D].base, rtcfast_app_d);
+    }
 
     for (int i = 0; i < ms->smp.cpus; ++i) {
         qdev_realize(DEVICE(&s->cpu[i]), NULL, &error_fatal);
