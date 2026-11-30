@@ -403,8 +403,12 @@ static void esp32_soc_realize(DeviceState *dev, Error **errp)
     qdev_realize(DEVICE(&s->ledc), &s->periph_bus, &error_fatal);
     esp32_soc_add_periph_device(sys_mem, &s->ledc, DR_REG_LEDC_BASE);
 
+    object_property_set_link(OBJECT(&s->rtc_cntl), "gpio", OBJECT(&s->gpio), &error_abort);
+    object_property_set_link(OBJECT(&s->rtc_cntl), "fast-mem", OBJECT(rtcfast_i), &error_abort);
     qdev_realize(DEVICE(&s->rtc_cntl), &s->rtc_bus, &error_fatal);
     esp32_soc_add_periph_device(sys_mem, &s->rtc_cntl, DR_REG_RTCCNTL_BASE);
+    memory_region_add_subregion_overlap(sys_mem, DR_REG_RTCIO_BASE + A_RTC_IO_EXT_WAKEUP0,
+                                        sysbus_mmio_get_region(SYS_BUS_DEVICE(&s->rtc_cntl), 1), 0);
 
     qdev_connect_gpio_out_named(DEVICE(&s->rtc_cntl), ESP32_RTC_DIG_RESET_GPIO, 0,
                                 qdev_get_gpio_in_named(dev, ESP32_RTC_DIG_RESET_GPIO, 0));

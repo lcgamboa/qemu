@@ -462,6 +462,23 @@ static void esp32_soc_add_unimp_device(MemoryRegion *dest, const char* name, hwa
     g_free(name_apb);
 }
 
+static uint64_t esp32_rtcfast_app_read(void *opaque, hwaddr addr, unsigned size)
+{
+    qemu_log_mask(LOG_GUEST_ERROR, "%s: APP CPU read at 0x%" HWADDR_PRIx "\n", __func__, addr);
+    return 0;
+}
+
+static void esp32_rtcfast_app_write(void *opaque, hwaddr addr, uint64_t value, unsigned size)
+{
+    qemu_log_mask(LOG_GUEST_ERROR, "%s: APP CPU write at 0x%" HWADDR_PRIx "\n", __func__, addr);
+}
+
+static const MemoryRegionOps esp32_rtcfast_app_ops = {
+    .read = esp32_rtcfast_app_read,
+    .write = esp32_rtcfast_app_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+};
+
 static void esp32_soc_realize(DeviceState *dev, Error **errp)
 {
     Esp32SocState *s = ESP32_SOC(dev);
@@ -523,6 +540,13 @@ static void esp32_soc_realize(DeviceState *dev, Error **errp)
 
     memory_region_init_alias(rtcfast_d, NULL, "esp32.rtcfast_d", rtcfast_i, 0, memmap[ESP32_MEMREGION_RTCFAST_D].size);
     memory_region_add_subregion(&s->cpu_specific_mem[0], memmap[ESP32_MEMREGION_RTCFAST_D].base, rtcfast_d);
+
+    if (ms->smp.cpus > 1) {
+        MemoryRegion *rtcfast_app_d = g_new(MemoryRegion, 1);
+        memory_region_init_io(rtcfast_app_d, OBJECT(dev), &esp32_rtcfast_app_ops, NULL, "esp32.rtcfast_d.appcpu",
+                              memmap[ESP32_MEMREGION_RTCFAST_D].size);
+        memory_region_add_subregion(&s->cpu_specific_mem[1], memmap[ESP32_MEMREGION_RTCFAST_D].base, rtcfast_app_d);
+    }
 
     for (int i = 0; i < ms->smp.cpus; ++i) {
         qdev_realize(DEVICE(&s->cpu[i]), NULL, &error_fatal);
@@ -597,8 +621,12 @@ static void esp32_soc_realize(DeviceState *dev, Error **errp)
     qdev_realize(DEVICE(&s->ledc), &s->periph_bus, &error_fatal);
     esp32_soc_add_periph_device(sys_mem, &s->ledc, DR_REG_LEDC_BASE);
 
+    object_property_set_link(OBJECT(&s->rtc_cntl), "gpio", OBJECT(&s->gpio), &error_abort);
+    object_property_set_link(OBJECT(&s->rtc_cntl), "fast-mem", OBJECT(rtcfast_i), &error_abort);
     qdev_realize(DEVICE(&s->rtc_cntl), &s->rtc_bus, &error_fatal);
     esp32_soc_add_periph_device(sys_mem, &s->rtc_cntl, DR_REG_RTCCNTL_BASE);
+    memory_region_add_subregion_overlap(sys_mem, DR_REG_RTCIO_BASE + A_RTC_IO_EXT_WAKEUP0,
+                                        sysbus_mmio_get_region(SYS_BUS_DEVICE(&s->rtc_cntl), 1), 0);
 
     qdev_connect_gpio_out_named(DEVICE(&s->rtc_cntl), ESP32_RTC_DIG_RESET_GPIO, 0,
                                 qdev_get_gpio_in_named(dev, ESP32_RTC_DIG_RESET_GPIO, 0));
