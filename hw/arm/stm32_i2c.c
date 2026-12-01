@@ -122,6 +122,8 @@ typedef struct stm32_i2c_state {
     uint16_t RX_BUFF;
     int clrseq;
     int needstop;
+    int receiving;
+    int nacked;
 } stm32_i2c_state;
 
 /* Routine which updates the I2C's IRQs.  This should be called whenever
@@ -163,8 +165,38 @@ static void stm32_i2c_update_irq(stm32_i2c_state *s) {
 }
 
 
+static bool stm32_i2c_receiver(stm32_i2c_state *s)
+{
+    return (s->regs[R_I2C_SR2] & R_I2C_SR2_MSL_BIT) &&
+           !(s->regs[R_I2C_SR2] & R_I2C_SR2_TRA_BIT);
+}
+
+static uint8_t stm32_i2c_recv_byte(stm32_i2c_state *s)
+{
+    uint8_t byte = i2c_recv(s->bus);
+
+    s->nacked = !(s->regs[R_I2C_CR1] & R_I2C_CR1_ACK_BIT);
+    return byte;
+}
+
+static void stm32_i2c_receive(stm32_i2c_state *s)
+{
+    if (!s->receiving || s->needstop || s->nacked) {
+        return;
+    }
+    if (!(s->regs[R_I2C_SR1] & R_I2C_SR1_RxNE_BIT)) {
+        s->regs[R_I2C_DR] = stm32_i2c_recv_byte(s);
+        s->regs[R_I2C_SR1] |= R_I2C_SR1_RxNE_BIT;
+    }
+    if (!s->nacked && !(s->regs[R_I2C_SR1] & R_I2C_SR1_BTF_BIT)) {
+        s->RX_BUFF = stm32_i2c_recv_byte(s);
+        s->regs[R_I2C_SR1] |= R_I2C_SR1_BTF_BIT;
+    }
+}
+
 static void
 stm32_i2c_stop(stm32_i2c_state *s){
+    s->receiving = 0;
     i2c_end_transfer(s->bus);
     s->regs[R_I2C_CR1]  &= ~R_I2C_CR1_STOP_BIT;
     s->regs[R_I2C_SR1]  &= ~R_I2C_SR1_TxE_BIT;
@@ -207,30 +239,32 @@ stm32_i2c_read(void *arg, hwaddr offset, unsigned size)
        break;
        case R_I2C_SR2:
            if(s->clrseq == 1){
+              bool addressed = s->regs[R_I2C_SR1] & R_I2C_SR1_ADDR_BIT;
+
               s->regs[R_I2C_SR1] &= ~R_I2C_SR1_ADDR_BIT;
-              stm32_i2c_update_irq(s);
               s->clrseq = 0;
+              if (addressed && stm32_i2c_receiver(s)) {
+                  s->receiving = 1;
+                  s->nacked = 0;
+                  stm32_i2c_receive(s);
+              }
+              stm32_i2c_update_irq(s);
            }
        break;
        case R_I2C_DR:
-           if(s->regs[R_I2C_SR1] & R_I2C_SR1_BTF_BIT){
-              if(s->clrseq){
-                 s->regs[R_I2C_SR1] &= ~R_I2C_SR1_BTF_BIT;
-                 s->clrseq = 0;
-              }
-              s->regs[R_I2C_DR] = s->RX_BUFF; 
+           if (s->receiving && (s->regs[R_I2C_SR1] & R_I2C_SR1_BTF_BIT)) {
+               s->regs[R_I2C_DR] = s->RX_BUFF;
+               s->regs[R_I2C_SR1] &= ~R_I2C_SR1_BTF_BIT;
+           } else if (s->regs[R_I2C_SR1] & R_I2C_SR1_BTF_BIT) {
+               if (s->clrseq) {
+                   s->regs[R_I2C_SR1] &= ~R_I2C_SR1_BTF_BIT;
+                   s->clrseq = 0;
+               }
+           } else {
+               s->regs[R_I2C_SR1] &= ~R_I2C_SR1_RxNE_BIT;
            }
-           else{
-             s->regs[R_I2C_SR1] &= ~R_I2C_SR1_RxNE_BIT; 
-             if(!s->needstop){
-                s->regs[R_I2C_DR] = i2c_recv(s->bus);
-                s->regs[R_I2C_SR1] |= R_I2C_SR1_RxNE_BIT;
-             } 
-           }
-           
-           if(!s->needstop){ 
-              stm32_i2c_update_irq(s); 
-           }
+           stm32_i2c_receive(s);
+           stm32_i2c_update_irq(s);
        break;
        default:
            s->clrseq = 0;
@@ -270,22 +304,12 @@ stm32_i2c_write(void *arg, hwaddr offset, uint64_t data, unsigned size)
     switch (offset) {
     case R_I2C_CR1:
         s->regs[R_I2C_CR1] = data;
-        if(data & R_I2C_CR1_ACK_BIT){
-           if((s->regs[R_I2C_SR2] & R_I2C_SR2_MSL_BIT)&&(!(s->regs[R_I2C_SR2] & R_I2C_SR2_TRA_BIT))){
-                if(!(s->regs[R_I2C_SR1] & R_I2C_SR1_RxNE_BIT)) {
-                   s->regs[R_I2C_DR] = i2c_recv(s->bus);
-                   s->regs[R_I2C_SR1] |= R_I2C_SR1_RxNE_BIT;
-                }
-                else if (!(s->regs[R_I2C_SR1] & R_I2C_SR1_BTF_BIT)){
-                   s->RX_BUFF = i2c_recv(s->bus);
-                   s->regs[R_I2C_SR1] |= R_I2C_SR1_BTF_BIT;
-                }
-              }
-        }
         if (data & R_I2C_CR1_START_BIT) {
             // For now, abort all attempted master transfers with a bus error
             //s->regs[R_I2C_SR1] |= R_I2C_SR1_BERR_BIT;
             i2c_end_transfer(s->bus);
+            s->receiving = 0;
+            s->nacked = 0;
             s->regs[R_I2C_CR1]  &= ~R_I2C_CR1_START_BIT;
             s->regs[R_I2C_SR1] |= R_I2C_SR1_SB_BIT;
             s->regs[R_I2C_SR1]  &= ~R_I2C_SR1_TxE_BIT;
@@ -307,8 +331,7 @@ stm32_i2c_write(void *arg, hwaddr offset, uint64_t data, unsigned size)
            s->regs[R_I2C_SR1] |= R_I2C_SR1_ADDR_BIT;
            if(data & 0x01){
                s->regs[R_I2C_SR2] &= ~R_I2C_SR2_TRA_BIT;
-               s->regs[R_I2C_DR] = i2c_recv(s->bus);
-               s->regs[R_I2C_SR1] |= R_I2C_SR1_RxNE_BIT; 
+               s->regs[R_I2C_SR1] &= ~(R_I2C_SR1_RxNE_BIT | R_I2C_SR1_BTF_BIT);
            }
            else{
                s->regs[R_I2C_SR2] |= R_I2C_SR2_TRA_BIT; 
