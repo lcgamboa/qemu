@@ -335,6 +335,14 @@ static uint64_t stm32_timer_read(void *opaque, hwaddr offset,
     return 0;
 }
 
+
+static void stm32_timer_sync_duty(Stm32Timer *s, int channel, uint32_t ccr)
+{
+    uint32_t duty = MIN(ccr * 100 / (s->arr + 1), 100);
+
+    qemu_set_irq(s->sync_irq[0], 0xC00000 | (duty << 4) | (channel << 2));
+}
+
 static void stm32_timer_write(void * opaque, hwaddr offset,
                         uint64_t value, unsigned size)
 {
@@ -412,6 +420,10 @@ static void stm32_timer_write(void * opaque, hwaddr offset,
         DPRINTF("%s arr = %x\n", stm32_periph_name(s->periph), s->arr);
         clk_freq = 2 * stm32_rcc_get_periph_freq(s->stm32_rcc, s->periph) / ((s->psc + 1)*(s->arr + 1));
         qemu_set_irq( s->sync_irq[0], (0xD00000|  ((clk_freq & 0x3FFFF )<<2)));
+        stm32_timer_sync_duty(s, 0, s->ccr1);
+        stm32_timer_sync_duty(s, 1, s->ccr2);
+        stm32_timer_sync_duty(s, 2, s->ccr3);
+        stm32_timer_sync_duty(s, 3, s->ccr4);
         break;
     case TIMER_RCR_OFFSET:
         qemu_log_mask(LOG_GUEST_ERROR, "stm32_timer: RCR not supported");
@@ -420,22 +432,22 @@ static void stm32_timer_write(void * opaque, hwaddr offset,
     case TIMER_CCR1_OFFSET:
         s->ccr1 = value & 0xffff;
         DPRINTF("%s ccr1 = %x\n", stm32_periph_name(s->periph), s->ccr1);
-        qemu_set_irq( s->sync_irq[0], (0xC00000|  ((s->ccr1*100/s->arr)<<4) | (0<< 2)));
+        stm32_timer_sync_duty(s, 0, s->ccr1);
         break;
     case TIMER_CCR2_OFFSET:
         s->ccr2 = value & 0xffff;
         DPRINTF("%s ccr2 = %x\n", stm32_periph_name(s->periph), s->ccr2);
-        qemu_set_irq( s->sync_irq[0], (0xC00000|  ((s->ccr2*100/s->arr)<<4) | (1<< 2)));
+        stm32_timer_sync_duty(s, 1, s->ccr2);
         break;
     case TIMER_CCR3_OFFSET:
         s->ccr3 = value & 0xffff;
         DPRINTF("%s ccr3 = %x\n", stm32_periph_name(s->periph), s->ccr3);
-        qemu_set_irq( s->sync_irq[0], (0xC00000|  ((s->ccr3*100/s->arr)<<4) | (2<< 2)));
+        stm32_timer_sync_duty(s, 2, s->ccr3);
         break;
     case TIMER_CCR4_OFFSET:
         s->ccr4 = value & 0xffff;
         DPRINTF("%s ccr4 = %x\n", stm32_periph_name(s->periph), s->ccr4);
-        qemu_set_irq( s->sync_irq[0], (0xC00000|  ((s->ccr4*100/s->arr)<<4) | (3<< 2)));
+        stm32_timer_sync_duty(s, 3, s->ccr4);
         break;
     case TIMER_BDTR_OFFSET:
         qemu_log_mask(LOG_GUEST_ERROR, "stm32_timer: BDTR not supported");
