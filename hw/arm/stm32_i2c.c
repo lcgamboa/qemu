@@ -29,6 +29,7 @@
 #include "hw/i2c/i2c.h"
 #include "hw/irq.h"
 #include "qemu/log.h"
+#include "qemu/timer.h"
 
 #define	R_I2C_CR1      (0x00 / 4)
 #define	R_I2C_CR2      (0x04 / 4)
@@ -124,6 +125,8 @@ typedef struct stm32_i2c_state {
     int needstop;
     int receiving;
     int nacked;
+    QEMUTimer *byte_timer;
+    uint16_t done;
 } stm32_i2c_state;
 
 /* Routine which updates the I2C's IRQs.  This should be called whenever
@@ -194,8 +197,50 @@ static void stm32_i2c_receive(stm32_i2c_state *s)
     }
 }
 
+static int64_t stm32_i2c_byte_ns(stm32_i2c_state *s)
+{
+    uint32_t freq = (s->regs[R_I2C_CR2] & 0x3f) * 1000000;
+    uint32_t ccr = s->regs[R_I2C_CCR] & 0xfff;
+    uint32_t div;
+
+    if (!freq || !ccr) {
+        return 90000;
+    }
+    if (!(s->regs[R_I2C_CCR] & 0x8000)) {
+        div = 2 * ccr;
+    } else if (s->regs[R_I2C_CCR] & 0x4000) {
+        div = 25 * ccr;
+    } else {
+        div = 3 * ccr;
+    }
+    return 9LL * NANOSECONDS_PER_SECOND * div / freq;
+}
+
+static void stm32_i2c_byte_done(void *opaque)
+{
+    stm32_i2c_state *s = opaque;
+
+    s->regs[R_I2C_SR1] |= s->done;
+    s->done = 0;
+    stm32_i2c_update_irq(s);
+}
+
+static void stm32_i2c_byte_start(stm32_i2c_state *s, uint16_t done)
+{
+    s->done = done;
+    timer_mod(s->byte_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + stm32_i2c_byte_ns(s));
+}
+
+static void stm32_i2c_byte_cancel(stm32_i2c_state *s)
+{
+    timer_del(s->byte_timer);
+    s->done = 0;
+}
+
 static void
 stm32_i2c_stop(stm32_i2c_state *s){
+    stm32_i2c_byte_cancel(s);
     s->receiving = 0;
     i2c_end_transfer(s->bus);
     s->regs[R_I2C_CR1]  &= ~R_I2C_CR1_STOP_BIT;
@@ -308,6 +353,7 @@ stm32_i2c_write(void *arg, hwaddr offset, uint64_t data, unsigned size)
             // For now, abort all attempted master transfers with a bus error
             //s->regs[R_I2C_SR1] |= R_I2C_SR1_BERR_BIT;
             i2c_end_transfer(s->bus);
+            stm32_i2c_byte_cancel(s);
             s->receiving = 0;
             s->nacked = 0;
             s->regs[R_I2C_CR1]  &= ~R_I2C_CR1_START_BIT;
@@ -326,25 +372,25 @@ stm32_i2c_write(void *arg, hwaddr offset, uint64_t data, unsigned size)
         }
         break;
     case R_I2C_DR:
-        if( ! (s->regs[R_I2C_SR1] & R_I2C_SR1_TxE_BIT) ){
+        if (s->regs[R_I2C_SR1] & R_I2C_SR1_SB_BIT) {
            i2c_start_transfer(s->bus, ((uint8_t)data) >> 1, data & 0x01);
-           s->regs[R_I2C_SR1] |= R_I2C_SR1_ADDR_BIT;
            if(data & 0x01){
                s->regs[R_I2C_SR2] &= ~R_I2C_SR2_TRA_BIT;
                s->regs[R_I2C_SR1] &= ~(R_I2C_SR1_RxNE_BIT | R_I2C_SR1_BTF_BIT);
+               stm32_i2c_byte_start(s, R_I2C_SR1_ADDR_BIT);
            }
            else{
                s->regs[R_I2C_SR2] |= R_I2C_SR2_TRA_BIT; 
-               s->regs[R_I2C_SR1] |= R_I2C_SR1_TxE_BIT;
-               s->regs[R_I2C_SR1] |= R_I2C_SR1_BTF_BIT;
                s->regs[R_I2C_SR1] &= ~R_I2C_SR1_RxNE_BIT;
+               stm32_i2c_byte_start(s, R_I2C_SR1_ADDR_BIT | R_I2C_SR1_TxE_BIT |
+                                       R_I2C_SR1_BTF_BIT);
            }
         }
         else{
            i2c_send(s->bus, (uint8_t)data);  
-           s->regs[R_I2C_SR1] &= ~R_I2C_SR1_RxNE_BIT;   
-           //s->regs[R_I2C_SR1] &= ~R_I2C_SR1_BTF_BIT;
-           s->regs[R_I2C_SR1] |= R_I2C_SR1_BTF_BIT;
+           s->regs[R_I2C_SR1] &= ~(R_I2C_SR1_RxNE_BIT | R_I2C_SR1_TxE_BIT |
+                                   R_I2C_SR1_BTF_BIT);
+           stm32_i2c_byte_start(s, R_I2C_SR1_TxE_BIT | R_I2C_SR1_BTF_BIT);
         }
         s->regs[R_I2C_SR1] &= ~R_I2C_SR1_SB_BIT;
 
@@ -389,6 +435,7 @@ stm32_i2c_init(Object *obj)
     sysbus_init_irq(sbd, &s->evt_irq);
     sysbus_init_irq(sbd, &s->err_irq);
     s->bus = i2c_init_bus(DEVICE(s), "i2c");
+    s->byte_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, stm32_i2c_byte_done, s);
 
 }
 
