@@ -89,6 +89,11 @@ uint32_t *qemu_picsimlab_get_internals(int cfg)
    {
      internal = stm32_afio_get_periph_map((Stm32Afio *)s->afio, cfg & 0x00FF); 
    }
+   else if(cfg >= 0x30 && cfg < 0x34)
+   {
+     DeviceState *ports[] = { s->gpio_a, s->gpio_b, s->gpio_c, s->gpio_d };
+     return stm32_gpio_regs((Stm32Gpio *)ports[cfg - 0x30]);
+   }
    else{
       switch (cfg & 0x0FFF)
       {

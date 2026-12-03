@@ -144,6 +144,9 @@ static void stm32_gpio_update_dir(Stm32Gpio *s, int cr_index)
     for(pin=start_pin ; pin <  start_pin + 8; pin++) {
        if(diff & (1 << pin)){
           qemu_set_irq( s->dir_irq[pin],(s->dir_mask & (1 << pin)) ? 1 : 0);
+          if (s->dir_mask & (1 << pin)) {
+              qemu_set_irq(s->out_irq[pin], (s->GPIOx_ODR & BIT(pin)) ? 1 : 0);
+          }
        }
     }
      
@@ -312,6 +315,11 @@ static void stm32_gpio_reset_enter(Object *obj, ResetType type)
 
 
 /* PUBLIC FUNCTIONS */
+
+uint32_t *stm32_gpio_regs(Stm32Gpio *s)
+{
+    return s->GPIOx_CRy;
+}
 
 uint8_t stm32_gpio_get_config_bits(Stm32Gpio *s, unsigned pin) {
     return (stm32_gpio_get_pin_config(s, pin) >> 2) & 0x3;

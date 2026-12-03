@@ -300,6 +300,8 @@ uint8_t stm32_gpio_get_mode_bits(Stm32Gpio *s, unsigned pin);
 #define STM32_GPIO_OUT_ALT_OPEN 3
 uint8_t stm32_gpio_get_config_bits(Stm32Gpio *s, unsigned pin);
 
+uint32_t *stm32_gpio_regs(Stm32Gpio *s);
+
 
 
 
