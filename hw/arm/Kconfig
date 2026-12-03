@@ -391,6 +391,7 @@ config STM32F103_SOC
     bool
     select ARM_V7M
     select PICSIMLAB_I2C
+    select OR_IRQ
 
 config STM32F205_SOC
     bool
