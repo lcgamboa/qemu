@@ -24,6 +24,7 @@
 #include "exec/gdbstub.h"
 #include "hw/arm/armv7m.h"
 #include "hw/misc/unimp.h"
+#include "hw/or-irq.h"
 #include "qapi/error.h"
 #include "sysemu/blockdev.h" // drive_get
 
@@ -544,10 +545,15 @@ static void stm32f103_soc_realize(DeviceState *dev_soc, Error **errp) {
   stm32_create_timer_dev(stm32_container, STM32_TIM5, 5, rcc_dev, gpio_dev,
                          afio_dev, 0x40000C00,
                          qdev_get_gpio_in(armv7m, TIM5_IRQn), errp);
+  DeviceState *adc_irq = qdev_new(TYPE_OR_IRQ);
+  qdev_prop_set_uint16(adc_irq, "num-lines", 2);
+  qdev_realize_and_unref(adc_irq, NULL, &error_fatal);
+  qdev_connect_gpio_out(adc_irq, 0,
+                        qdev_get_gpio_in(armv7m, STM32_ADC1_2_IRQ));
   stm32_create_adc_dev(stm32_container, STM32_ADC1, 1, rcc_dev, gpio_dev,
-                       0x40012400, 0, errp);
+                       0x40012400, qdev_get_gpio_in(adc_irq, 0), errp);
   stm32_create_adc_dev(stm32_container, STM32_ADC2, 2, rcc_dev, gpio_dev,
-                       0x40012800, 0, errp);
+                       0x40012800, qdev_get_gpio_in(adc_irq, 1), errp);
   stm32_create_rtc_dev(stm32_container, STM32_RTC, 1, rcc_dev, 0x40002800,
                        qdev_get_gpio_in(armv7m, STM32_RTC_IRQ), errp);
   stm32_create_rtc_dev(stm32_container, STM32_RTC, 2, rcc_dev, 0x40002800,
