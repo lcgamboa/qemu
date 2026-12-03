@@ -125,7 +125,6 @@ uint32_t qemu_picsimlab_get_TIOCM(void)
 }
 
 int stm32_uart_can_receive(void *opaque);
-void stm32_uart_receive(void *opaque, const uint8_t *buf, int size);
 
 void qemu_picsimlab_uart_receive(const int id, const uint8_t *buf, int size)
 {
@@ -143,7 +142,7 @@ void qemu_picsimlab_uart_receive(const int id, const uint8_t *buf, int size)
       opaque = s->uart3;
       break;
    }
-   stm32_uart_receive(opaque, buf, size);
+   stm32_uart_receive_fifo(opaque, buf, size);
 }
 
 typedef struct

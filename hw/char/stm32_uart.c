@@ -108,6 +108,9 @@ struct Stm32Uart {
 
   bool sr_read_since_ore_set;
 
+  uint8_t rx_fifo[256];
+  unsigned rx_head, rx_count;
+
   /* Indicates whether the USART is currently receiving a byte. */
   bool receiving;
 
@@ -401,6 +404,32 @@ uint32_t stm32_uart_baud_rate(void *opaque) {
 }
 
 
+static void stm32_uart_rx_next(Stm32Uart *s)
+{
+  if (s->USART_SR_RXNE || !s->rx_count) {
+    return;
+  }
+  s->USART_RDR = s->rx_fifo[s->rx_head];
+  s->rx_head = (s->rx_head + 1) % sizeof(s->rx_fifo);
+  s->rx_count--;
+  s->USART_SR_RXNE = 1;
+  stm32_uart_update_irq(s);
+}
+
+void stm32_uart_receive_fifo(void *opaque, const uint8_t *buf, int size)
+{
+  Stm32Uart *s = (Stm32Uart *)opaque;
+
+  if (!s || !(s->USART_CR1_UE && s->USART_CR1_RE)) {
+    return;
+  }
+  for (int i = 0; i < size && s->rx_count < sizeof(s->rx_fifo); i++) {
+    s->rx_fifo[(s->rx_head + s->rx_count) % sizeof(s->rx_fifo)] = buf[i];
+    s->rx_count++;
+  }
+  stm32_uart_rx_next(s);
+}
+
 void stm32_uart_receive(void *opaque, const uint8_t *buf, int size) {
   Stm32Uart *s = (Stm32Uart *)opaque;
   uint64_t curr_time = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -463,18 +492,14 @@ static void stm32_uart_USART_SR_write(Stm32Uart *s, uint32_t new_value) {
   uint32_t new_TC, new_RXNE;
 
   new_TC = extract32(new_value, USART_SR_TC_BIT, 1);
-  /* The Transmit Complete flag can be cleared, but not set. */
-  if (new_TC) {
-    hw_error("Software attempted to set USART TC bit\n");
+  if (!new_TC) {
+    s->USART_SR_TC = 0;
   }
-  s->USART_SR_TC = new_TC;
 
   new_RXNE = extract32(new_value, USART_SR_RXNE_BIT, 1);
-  /* The Read Data Register Not Empty flag can be cleared, but not set. */
-  if (new_RXNE) {
-    hw_error("Software attempted to set USART RXNE bit\n");
+  if (!new_RXNE) {
+    s->USART_SR_RXNE = 0;
   }
-  s->USART_SR_RXNE = new_RXNE;
 
   stm32_uart_update_irq(s);
 }
@@ -505,10 +530,12 @@ static void stm32_uart_USART_DR_read(Stm32Uart *s, uint32_t *read_value) {
     (*read_value) = s->USART_RDR;
     s->USART_SR_RXNE = 0;
   } else {
-    hw_error("Read value from USART_DR while it was empty.");
+    qemu_log_mask(LOG_GUEST_ERROR, "stm32_uart: USART_DR read while empty\n");
+    (*read_value) = s->USART_RDR;
   }
 
   stm32_uart_update_irq(s);
+  stm32_uart_rx_next(s);
 }
 
 static void stm32_uart_USART_DR_write(Stm32Uart *s, uint32_t new_value) {
