@@ -31,11 +31,12 @@ typedef struct Esp32GpioState {
     uint32_t gpio_acpu_int;
     uint32_t gpio_acpu_int1;
     uint32_t gpio_enable;
+    uint32_t gpio_enable1;
     uint32_t gpio_pin[40];
     uint32_t gpio_in_sel[256];
     uint32_t gpio_out_sel[40];
-    qemu_irq gpios[32];
-    qemu_irq gpios_dir[32];
+    qemu_irq gpios[34];
+    qemu_irq gpios_dir[34];
     qemu_irq gpios_sync[1];
 } Esp32GpioState;
 

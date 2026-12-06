@@ -838,7 +838,7 @@ static void esp32_soc_realize(DeviceState *dev, Error **errp)
       pout_irq = qemu_allocate_irqs (pout_irq_handler, NULL, pinmap[0]+1);
       for(int pin = 1; pin < (pinmap[0]+1); pin++){
         if(pinmap[pin] >= 0 ){
-           if(pinmap[pin]  < 32){
+           if(pinmap[pin]  < 34){
               qdev_connect_gpio_out_named(DEVICE(&s->gpio), ESP32_GPIOS, pinmap[pin], pout_irq[pin]);
               qdev_connect_gpio_out_named(DEVICE(&s->gpio), ESP32_GPIOS_DIR, pinmap[pin] , pdir_irq[pin]);
               pin_irq[pin]=qdev_get_gpio_in_named(DEVICE(&s->gpio), ESP32_GPIOS_IN, pinmap[pin]);

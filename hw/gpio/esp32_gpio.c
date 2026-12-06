@@ -32,8 +32,14 @@ static uint64_t esp32_gpio_read(void *opaque, hwaddr addr, unsigned int size)
         case 0x04: //GPIO_OUT_REG
             r = s->gpio_out;
             break;
+        case 0x10: //GPIO_OUT1_REG
+            r = s->gpio_out1;
+            break;
         case 0x20: //GPIO_ENABLE_REG
             r = s->gpio_enable;
+            break;
+        case 0x2C: //GPIO_ENABLE1_REG
+            r = s->gpio_enable1;
             break;
         case 0x38: //A_GPIO_STRAP:
             r = s->strap_mode;
@@ -165,9 +171,13 @@ static void esp32_gpio_write(void *opaque, hwaddr addr, uint64_t value,
     Esp32GpioState *s = ESP32_GPIO(opaque);
     int clearirq;
     uint32_t oldvalue;
+    uint32_t oldvalue1;
     uint32_t oldenable;
+    uint32_t oldenable1;
     oldvalue = s->gpio_out;
+    oldvalue1 = s->gpio_out1;
     oldenable = s->gpio_enable;
+    oldenable1 = s->gpio_enable1;
     switch (addr) {
         case 0x04: //GPIO_OUT_REG
             s->gpio_out = value;
@@ -178,6 +188,15 @@ static void esp32_gpio_write(void *opaque, hwaddr addr, uint64_t value,
         case 0x0C: //GPIO_OUT_W1TC_REG 
             s->gpio_out &= ~value;
             break;
+        case 0x10: //GPIO_OUT1_REG
+            s->gpio_out1 = value;
+            break;
+        case 0x14: //GPIO_OUT1_W1TS_REG
+            s->gpio_out1 |= value;
+            break;
+        case 0x18: //GPIO_OUT1_W1TC_REG
+            s->gpio_out1 &= ~value;
+            break;
         case 0x20: //GPIO_ENABLE_REG
             s->gpio_enable = value;
             break;
@@ -186,6 +205,15 @@ static void esp32_gpio_write(void *opaque, hwaddr addr, uint64_t value,
             break;
         case 0x28: //GPIO_ENABLE_W1TC_REG
             s->gpio_enable &= ~value;
+            break;
+        case 0x2C: //GPIO_ENABLE1_REG
+            s->gpio_enable1 = value;
+            break;
+        case 0x30: //GPIO_ENABLE1_W1TS_REG
+            s->gpio_enable1 |= value;
+            break;
+        case 0x34: //GPIO_ENABLE1_W1TC_REG
+            s->gpio_enable1 &= ~value;
             break;
         case 0x38: //A_GPIO_STRAP
             s->strap_mode = value;
@@ -221,7 +249,7 @@ static void esp32_gpio_write(void *opaque, hwaddr addr, uint64_t value,
             break;
         case 0x58: //GPIO_STATUS1_W1TC_REG 
             clearirq = 1;
-            for (int i = 0; i < 32; i++) {
+            for (int i = 0; i < 8; i++) {
                 if ((1 << i) & value) {
                     int int_type = (s->gpio_pin[i + 32] >> 7) & 7;
                     if ((int_type == 4 && !(s->gpio_in1 & (1 << i))) ||
@@ -275,6 +303,28 @@ static void esp32_gpio_write(void *opaque, hwaddr addr, uint64_t value,
             }
         }
     }
+
+    if ((s->gpio_out1 != oldvalue1)||(s->gpio_enable1 != oldenable1)) {
+        uint32_t diff = (s->gpio_out1 ^ oldvalue1) | (s->gpio_enable1 ^ oldenable1);
+        for (int i = 0; i < 2; i++) {
+            if (((1 << i) & diff)&&((1 << i) & s->gpio_enable1)){
+                qemu_set_irq(s->gpios[i + 32], (s->gpio_out1 & (1 << i)) ? 1 : 0);
+                if(s->gpio_out1 & (1 << i)){
+                   s->gpio_in1 |= (1 << i);
+                }else{
+                   s->gpio_in1 &= ~(1 << i);
+                }
+            }
+        }
+    }
+    if (s->gpio_enable1 != oldenable1) {
+        uint32_t diff = (s->gpio_enable1 ^ oldenable1);
+        for (int i = 0; i < 2; i++) {
+            if ((1 << i) & diff){
+                qemu_set_irq(s->gpios_dir[i + 32], (s->gpio_enable1 & (1 << i)) ? 1 : 0);
+            }
+        }
+    }
 }
 
 static const MemoryRegionOps gpio_ops = {
@@ -304,8 +354,8 @@ static void esp32_gpio_init(Object *obj)
     sysbus_init_mmio(sbd, &s->iomem);
     sysbus_init_irq(sbd, &s->irq);
     qdev_init_gpio_out_named(DEVICE(s), &s->irq, SYSBUS_DEVICE_GPIO_IRQ, 1);
-    qdev_init_gpio_out_named(DEVICE(s), s->gpios, ESP32_GPIOS, 32);
-    qdev_init_gpio_out_named(DEVICE(s), s->gpios_dir, ESP32_GPIOS_DIR, 32);
+    qdev_init_gpio_out_named(DEVICE(s), s->gpios, ESP32_GPIOS, 34);
+    qdev_init_gpio_out_named(DEVICE(s), s->gpios_dir, ESP32_GPIOS_DIR, 34);
     qdev_init_gpio_out_named(DEVICE(s), s->gpios_sync, ESP32_GPIOS_SYNC, 1);
     qdev_init_gpio_in_named(DEVICE(s), set_gpio, ESP32_GPIOS_IN, 40);
     s->gpio_in = 0x1;
