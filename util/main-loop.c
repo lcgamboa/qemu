@@ -174,6 +174,10 @@ int qemu_init_main_loop(Error **errp)
 
     if(g_main_context_default_l == NULL){
         g_main_context_default_l = g_main_context_new(); 
+        /* make the private context the main thread's default too, so
+         * that code asking for g_main_context_get_thread_default() (incoming
+         * migration from a file, fd or socket) is polled by this loop. */
+        g_main_context_push_thread_default(g_main_context_default_l);
     } 
 
     qemu_set_current_aio_context(qemu_aio_context);
