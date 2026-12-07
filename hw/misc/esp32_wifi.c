@@ -318,13 +318,21 @@ static int match_mac_address(uint8_t *a1,uint8_t *a2) {
     return 0;
 }
 // frame from ap to esp32
+/* RSSI noise, deterministic with -seed (domIOT) */
+static uint32_t esp_wifi_noise(void)
+{
+    uint32_t r;
+    qemu_guest_getrandom_nofail(&r, sizeof(r));
+    return r;
+}
+
 void Esp32_sendFrame(Esp32WifiState *s, mac80211_frame *frame,int length, int signal_strength) {
     if(s->dma_inlink_address==0) return;
     uint8_t *header=malloc(sizeof(wifi_pkt_rx_ctrl_t)+length);
     memset(header,0,sizeof(wifi_pkt_rx_ctrl_t)+length);
     wifi_pkt_rx_ctrl_t *pkt=(wifi_pkt_rx_ctrl_t *)header;
     *pkt=(wifi_pkt_rx_ctrl_t){
-        .rssi=(signal_strength+(rand()%10)+96),
+        .rssi=(signal_strength+(esp_wifi_noise()%10)+96),
         .rate=11,
         .sig_len=length,
         .sig_len_copy=length,

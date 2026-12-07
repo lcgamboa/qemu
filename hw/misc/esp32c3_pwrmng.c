@@ -2,6 +2,7 @@
 */
 
 #include "qemu/osdep.h"
+#include "qemu/guest-random.h"
 #include "qemu/log.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
@@ -17,19 +18,14 @@
 
 static uint64_t esp32c3_pwrmng_read(void *opaque, hwaddr addr, unsigned int size)
 {   
-    static bool init = false;
     Esp32c3PwrMngState *s = ESP32C3_PWR_MANAGER(opaque);
 
     uint32_t r = s->mem[addr/4];
 
     switch(addr){
         case 0x07C:
-          /* Return a random 32-bit value */
-          if (!init) {
-            srand(time(NULL));
-            init = true;
-          }
-          r = rand();
+          /* Random 32-bit value; deterministic with -seed (domIOT) */
+          qemu_guest_getrandom_nofail(&r, sizeof(r));
           break;
         case 0x128: //DMA enabled
           r = 0 ;
