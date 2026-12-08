@@ -8,6 +8,7 @@
  * (at your option) any later version.
  */
 #include "qemu/osdep.h"
+#include "qemu/guest-random.h"
 #include "qemu/log.h"
 #include "qemu/error-report.h"
 #include "hw/qdev-properties.h"
@@ -400,14 +401,10 @@ static uint64_t esp32c3_io_read(void *opaque, hwaddr addr, unsigned int size)
     }
     else if (addr + ESP32C3_IO_START_ADDR == DR_REG_SYSCON_BASE + A_SYSCON_RND_DATA_REG)
     {
-        /* Return a random 32-bit value */
-        static bool init = false;
-        if (!init)
-        {
-            srand(time(NULL));
-            init = true;
-        }
-        return rand();
+        /* Random 32-bit value; deterministic with -seed (domIOT) */
+        uint32_t r;
+        qemu_guest_getrandom_nofail(&r, sizeof(r));
+        return r;
     }
     else if (addr + ESP32C3_IO_START_ADDR == DR_REG_ASSIST_DEBUG_BASE + A_ASSIST_DEBUG_CORE_0_DEBUG_MODE_REG)
     {

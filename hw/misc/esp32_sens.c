@@ -36,7 +36,9 @@ static uint64_t esp32_sens_read(void *opaque, hwaddr addr, unsigned int size)
 // port	       : 2=1417,12132  15=1339,13791  13=1496,15312  12=1417,16694  27=30010,18388 33=30088,13860 32=30010,12201
     if(addr>=0x70 && addr<0x84) {
 	int n1=((addr-0x70)/4)*2;
-        return ((1500-s->touch_sensor[n1]+rand()%20)<<16) | (1500-s->touch_sensor[n1+1]+rand()%20);
+        uint32_t noise;
+        qemu_guest_getrandom_nofail(&noise, sizeof(noise)); /* -seed (domIOT) */
+        return ((1500-s->touch_sensor[n1]+(noise & 0xffff)%20)<<16) | (1500-s->touch_sensor[n1+1]+(noise >> 16)%20);
     }
 
 //    qemu_guest_getrandom_nofail(&r, sizeof(r));
