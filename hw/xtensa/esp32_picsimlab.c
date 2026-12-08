@@ -28,6 +28,7 @@
 #include "hw/sd/dwc_sdmmc.h"
 #include "core-esp32/core-isa.h"
 #include "qemu/datadir.h"
+#include "qemu/main-loop.h"
 #include "sysemu/sysemu.h"
 #include "sysemu/reset.h"
 #include "sysemu/cpus.h"
@@ -233,6 +234,7 @@ void qemu_picsimlab_register_callbacks(void * arg)
 
 void qemu_picsimlab_set_pin(int pin,int value)
 {
+   BQL_LOCK_GUARD(); 
    //qemu_mutex_lock_iothread ();
    if (value){
       qemu_irq_raise (pin_irq[pin]);
@@ -245,6 +247,7 @@ void qemu_picsimlab_set_pin(int pin,int value)
 
 void qemu_picsimlab_set_apin(int chn,int value)
 {
+   BQL_LOCK_GUARD(); 
    Esp32SensState *s = ESP32_SENS(&(global_s->sens));  
    s->ADC_values[chn] = value;
 }
