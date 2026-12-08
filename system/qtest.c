@@ -31,6 +31,8 @@
 #include "qemu/cutils.h"
 #include "qom/object_interfaces.h"
 
+extern GMainContext *g_main_context_default_l;
+
 #define MAX_IRQ 256
 
 #define TYPE_QTEST "qtest"
@@ -871,8 +873,12 @@ static bool qtest_server_start(QTest *q, Error **errp)
     if (!qemu_chr_fe_init(&q->qtest_chr, chr, errp)) {
         return false;
     }
+    /* this fork runs its main loop on a private GLib context (see
+     * util/main-loop.c), so the qtest chardev must be polled there, as the
+     * gdbstub does; with NULL its commands were never read. */
     qemu_chr_fe_set_handlers(&q->qtest_chr, qtest_can_read, qtest_read,
-                             qtest_event, NULL, &q->qtest_chr, NULL, true);
+                             qtest_event, NULL, &q->qtest_chr,
+                             g_main_context_default_l, true);
     qemu_chr_fe_set_echo(&q->qtest_chr, true);
 
     inbuf = g_string_new("");
