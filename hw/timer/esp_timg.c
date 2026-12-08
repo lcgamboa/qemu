@@ -112,7 +112,8 @@ static void esp_timg_rtc_cali_update(ESPTimgState *s, uint32_t value)
         const uint32_t max_count = FIELD_EX32(value, TIMG_RTCCALICFG, MAX);
 
         /* Calculate how many clock cycle it would require to the XTAL_CLK to reach this count */
-        const uint32_t xtal_count = (ESP_XTAL_CLK * max_count) / freq;
+        /* 64-bit product: on Windows unsigned long is 32 bits and ESP_XTAL_CLK * 1024 overflows */
+        const uint32_t xtal_count = muldiv64(max_count, ESP_XTAL_CLK, freq);
 
         /* Save this count in the RTC Calibration register 1 */
         s->rtc.rtc_cali_cfg_result = xtal_count << R_TIMG_RTCCALICFG1_VALUE_SHIFT;
