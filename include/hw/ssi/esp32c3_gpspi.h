@@ -1,0 +1,95 @@
+#pragma once
+
+#include "hw/hw.h"
+#include "hw/registerfields.h"
+#include "hw/ssi/ssi.h"
+
+#define TYPE_ESP32C3_GPSPI "ssi.esp32c3.gpspi"
+#define ESP32C3_GPSPI(obj) OBJECT_CHECK(Esp32C3GpspiState, (obj), TYPE_ESP32C3_GPSPI)
+
+#define ESP32C3_GPSPI_IO_SIZE 0x1000
+#define ESP32C3_GPSPI_BUF_WORDS 16
+#define ESP32C3_GPSPI_CS_COUNT 3
+
+typedef struct Esp32C3GpspiState {
+    SysBusDevice parent_obj;
+
+    MemoryRegion iomem;
+    SSIBus *spi;
+    qemu_irq cs_gpio[ESP32C3_GPSPI_CS_COUNT];
+
+    uint32_t cmd_reg;
+    uint32_t addr_reg;
+    uint32_t ctrl_reg;
+    uint32_t clock_reg;
+    uint32_t user_reg;
+    uint32_t user1_reg;
+    uint32_t user2_reg;
+    uint32_t ms_dlen_reg;
+    uint32_t misc_reg;
+    uint32_t din_mode_reg;
+    uint32_t din_num_reg;
+    uint32_t dout_mode_reg;
+    uint32_t dma_conf_reg;
+    uint32_t data_reg[ESP32C3_GPSPI_BUF_WORDS];
+    uint32_t slave_reg;
+} Esp32C3GpspiState;
+
+REG32(GPSPI_CMD, 0x000)
+    FIELD(GPSPI_CMD, USR, 24, 1)
+    FIELD(GPSPI_CMD, UPDATE, 23, 1)
+
+REG32(GPSPI_ADDR, 0x004)
+    FIELD(GPSPI_ADDR, USR_ADDR_VALUE, 0, 32)
+
+REG32(GPSPI_CTRL, 0x008)
+
+REG32(GPSPI_CLOCK, 0x00C)
+
+REG32(GPSPI_USER, 0x010)
+    FIELD(GPSPI_USER, COMMAND, 31, 1)
+    FIELD(GPSPI_USER, ADDR, 30, 1)
+    FIELD(GPSPI_USER, DUMMY, 29, 1)
+    FIELD(GPSPI_USER, MISO, 28, 1)
+    FIELD(GPSPI_USER, MOSI, 27, 1)
+    FIELD(GPSPI_USER, DOUTDIN, 0, 1)
+
+REG32(GPSPI_USER1, 0x014)
+    FIELD(GPSPI_USER1, ADDR_BITLEN, 27, 5)
+    FIELD(GPSPI_USER1, DUMMY_CYCLELEN, 0, 8)
+
+REG32(GPSPI_USER2, 0x018)
+    FIELD(GPSPI_USER2, COMMAND_BITLEN, 28, 4)
+    FIELD(GPSPI_USER2, COMMAND_VALUE, 0, 16)
+
+REG32(GPSPI_MS_DLEN, 0x01C)
+    FIELD(GPSPI_MS_DLEN, MS_DATA_BITLEN, 0, 18)
+
+REG32(GPSPI_MISC, 0x020)
+    FIELD(GPSPI_MISC, CS2_DIS, 2, 1)
+    FIELD(GPSPI_MISC, CS1_DIS, 1, 1)
+    FIELD(GPSPI_MISC, CS0_DIS, 0, 1)
+
+REG32(GPSPI_DIN_MODE, 0x024)
+REG32(GPSPI_DIN_NUM, 0x028)
+REG32(GPSPI_DOUT_MODE, 0x02C)
+REG32(GPSPI_DMA_CONF, 0x030)
+
+REG32(GPSPI_W0, 0x098)
+REG32(GPSPI_W1, 0x09C)
+REG32(GPSPI_W2, 0x0A0)
+REG32(GPSPI_W3, 0x0A4)
+REG32(GPSPI_W4, 0x0A8)
+REG32(GPSPI_W5, 0x0AC)
+REG32(GPSPI_W6, 0x0B0)
+REG32(GPSPI_W7, 0x0B4)
+REG32(GPSPI_W8, 0x0B8)
+REG32(GPSPI_W9, 0x0BC)
+REG32(GPSPI_W10, 0x0C0)
+REG32(GPSPI_W11, 0x0C4)
+REG32(GPSPI_W12, 0x0C8)
+REG32(GPSPI_W13, 0x0CC)
+REG32(GPSPI_W14, 0x0D0)
+REG32(GPSPI_W15, 0x0D4)
+
+REG32(GPSPI_SLAVE, 0x0E0)
