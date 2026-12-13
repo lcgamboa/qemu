@@ -143,6 +143,7 @@ static void stm32_flash_realize(DeviceState *dev, Error **errp)
         if (r < 0) {
             vmstate_unregister_ram(&s->iomem, dev);
             // memory_region_destroy(&s->mem);
+            blk_remove_bs(s->blks);
             return ;
         }
         else{
@@ -150,6 +151,7 @@ static void stm32_flash_realize(DeviceState *dev, Error **errp)
           s->PC_init = mem[1]; 
           s->SP_init = mem[0];   
         }
+        blk_remove_bs(s->blks);
     }
 }
 
