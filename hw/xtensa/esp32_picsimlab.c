@@ -390,6 +390,7 @@ static void esp32_soc_reset(DeviceState *dev)
         if (s->wifi_dev) {
             device_cold_reset(s->wifi_dev);
         }
+        device_cold_reset(DEVICE(&s->ledc));
         device_cold_reset(DEVICE(&s->rmt));
         device_cold_reset(DEVICE(&s->rgb));
     }
@@ -624,6 +625,8 @@ static void esp32_soc_realize(DeviceState *dev, Error **errp)
 
     qdev_realize(DEVICE(&s->ledc), &s->periph_bus, &error_fatal);
     esp32_soc_add_periph_device(sys_mem, &s->ledc, DR_REG_LEDC_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(&s->ledc), 0,
+                       qdev_get_gpio_in(intmatrix_dev, ETS_LEDC_INTR_SOURCE));
 
     object_property_set_link(OBJECT(&s->rtc_cntl), "gpio", OBJECT(&s->gpio), &error_abort);
     object_property_set_link(OBJECT(&s->rtc_cntl), "fast-mem", OBJECT(rtcfast_i), &error_abort);
